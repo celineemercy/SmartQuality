@@ -1,0 +1,9 @@
+{
+  "device_id": "esp32-room-01",
+  "boot_id": "boot-001",
+  "sample_index": 1,
+  "temperature_c": 28.4,
+  "humidity_pct": 72.1,
+  "mq135_raw": 1840,
+  "ldr_raw": 2560
+}
