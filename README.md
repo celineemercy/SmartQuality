@@ -1,114 +1,68 @@
 # SmartRoom Monitor
 
-Dashboard pengumpulan data sensor asli dari ESP32-S3 melalui Supabase. Frontend memakai React, Vite, TypeScript, Tailwind CSS, komponen bergaya shadcn/ui, dan Recharts. Data tidak dibuat otomatis atau dimock pada mode produksi.
+Collect environmental readings from an ESP32-S3, monitor them in a React dashboard, and export labeled datasets for research.
 
-## Status implementasi
+The dashboard uses React, TypeScript, Vite, Tailwind CSS, Recharts, and Supabase. The interface is primarily Indonesian. It displays real stored readings; there is no generated demo data.
 
-- Database, RLS, ingestion, login admin, monitoring, dataset berhalaman, CSV mentah/berlabel, observasi, pengelolaan perangkat, dan panduan tersedia dalam kode.
-- Koneksi Supabase, login nyata, dan pengiriman dari ESP32 belum dapat diverifikasi tanpa proyek Supabase, kredensial, dan perangkat fisik Anda.
-- `received_at` ditentukan server. Semua filter tanggal dan waktu tampilan memakai Asia/Jakarta; CSV menuliskan timestamp UTC agar mudah diproses ulang.
+## Features
 
-## Persyaratan
+- Admin login with a database allowlist and row-level security.
+- Temperature, humidity, MQ-135 raw ADC, and LDR raw ADC monitoring.
+- Authenticated device ingestion with idempotent retries.
+- Date and device filters, paginated readings, and CSV export.
+- Observation sessions for ventilation, lighting, and other labels.
+- An ESP32-S3 firmware example with HTTPS certificate verification.
 
-- Node.js 20.19+ atau 22.12+ (Node 24 juga didukung), npm.
-- Proyek Supabase dan Supabase CLI (`npx supabase`). Docker diperlukan bila menjalankan Supabase lokal.
-- Untuk sketch: board ESP32-S3, library **DHT sensor library** dan dependensinya, serta root CA yang valid untuk host Supabase.
+## Getting started
 
-## 1. Siapkan Supabase
+Use Node.js 22.12+ (Node 24 recommended) and npm. Create your own Supabase project for database and authentication work. Contributors do not need access to the maintainer's credentials.
 
-1. Buat proyek Supabase. Di **Authentication → Providers → Email**, nonaktifkan pendaftaran publik; buat akun admin secara manual dari dashboard Auth.
-2. Jalankan migrasi `supabase/migrations/202611160001_init.sql` melalui SQL Editor, atau CLI:
+```sh
+npm ci
+```
 
-   ```powershell
-   npx supabase login
-   npx supabase link --project-ref YOUR_PROJECT_REF
-   npx supabase db push
-   ```
+Copy `.env.example` to `.env.local`, then fill in your project's URL and publishable key. See the [setup guide](docs/SETUP.md) for database migrations, admin access, device tokens, firmware, and deployment.
 
-3. Temukan UUID akun admin di **Authentication → Users**, lalu daftarkan:
-
-   ```sql
-   insert into public.admin_users(user_id, email)
-   values ('YOUR_ADMIN_USER_UUID', 'admin@example.com');
-   ```
-
-4. Buat token acak minimal 32 karakter, misalnya dengan pengelola kata sandi atau generator kriptografis. Simpan token asli hanya di ESP32. Hash token dan simpan di database (ganti nilai contoh secara manual):
-
-   ```sql
-   insert into public.device_credentials(device_id, token_sha256)
-   values (
-     'esp32-room-01',
-     encode(extensions.digest('YOUR_RANDOM_DEVICE_TOKEN', 'sha256'), 'hex')
-   );
-   ```
-
-   Untuk rotasi, ubah `token_sha256` dan `rotated_at` lalu flash token baru ke perangkat. Jangan simpan token asli dalam migrasi atau Git.
-
-5. Deploy fungsi. `verify_jwt = false` ada di `supabase/config.toml` agar header token kustom dapat mencapai fungsi; fungsi tetap memverifikasi token dan hanya memakai kunci berhak tinggi di backend.
-
-   ```powershell
-   npx supabase functions deploy ingest-reading --no-verify-jwt
-   ```
-
-   Edge Functions menerima kunci proyek dari variabel lingkungan Supabase bawaan. Tidak perlu menaruh secret key di frontend atau firmware.
-
-## 2. Jalankan website
-
-Salin `.env.example` menjadi `.env.local` dan isi:
-
-| Variabel | Nilai |
-| --- | --- |
-| `VITE_SUPABASE_URL` | Project URL dari **Settings → API** |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_...`) dari **Settings → API** |
-
-Jangan gunakan `sb_secret_...` atau `service_role` sebagai variabel `VITE_`.
-
-```powershell
-npm install
+```sh
 npm run dev
 ```
 
-Buka URL yang dicetak Vite, login memakai akun admin yang didaftarkan pada allowlist. Tanpa `.env.local`, aplikasi menampilkan instruksi konfigurasi dan tidak menggunakan data palsu.
+Without configuration, the app displays setup instructions. Utility tests and production builds run without a Supabase project or physical hardware.
 
-## 3. Uji ingestion
+## Development
 
-Gunakan `examples/reading.json` sebagai payload. PowerShell:
-
-```powershell
-$headers = @{ 'X-Device-Token' = 'YOUR_RANDOM_DEVICE_TOKEN' }
-Invoke-RestMethod -Method Post -Uri 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/ingest-reading' -Headers $headers -ContentType 'application/json' -InFile 'examples/reading.json'
-```
-
-Respons `201 inserted` berarti sampel baru, `200 duplicate` berarti retry identik, `409 sample_conflict` berarti identitas sampel sama tetapi isinya berbeda. `401` berarti token atau perangkat salah; `422` berarti validasi gagal. `sample_index` harus naik dalam satu `boot_id`; buat `boot_id` baru setiap restart. `recorded_at` boleh dikirim dalam ISO 8601 bila jam perangkat valid. Waktu status perangkat selalu memakai penerimaan server.
-
-## 4. Firmware ESP32-S3
-
-Sketch contoh ada di `examples/esp32-s3/SmartRoomMonitor.ino`. Sesuaikan pin sensor, kredensial Wi-Fi, endpoint, token, dan root CA. **Jangan** memakai `setInsecure()` untuk produksi. Pastikan tegangan analog MQ-135/LDR yang masuk ESP32 tidak melebihi batas pin ADC (umumnya 3,3 V); gunakan pembagi tegangan/rangkaian yang sesuai. MQ-135 dan LDR disimpan sebagai raw ADC 12-bit, bukan ppm/lux.
-
-Sketch menahan satu payload gagal di RAM dan mengirim ulang dengan `(device_id, boot_id, sample_index)` yang sama. Antrean ini hilang saat listrik mati; jika Wi-Fi lama putus, sampel baru dapat terlewat. Untuk pengumpulan lebih tahan gangguan, implementasikan antrean persisten di firmware dan uji kapasitas serta umur penyimpanannya.
-
-## Perilaku dashboard dan dataset
-
-- **Online** jika `last_seen_at` berumur paling lama 150 detik; **Offline** setelahnya; **Unknown** sebelum pembacaan pertama. Status koneksi database terpisah.
-- Grafik memakai rata-rata per bucket, paling banyak sekitar 100 titik untuk 7 hari. Empat satuan sensor memakai grafik terpisah.
-- Dataset memakai pagination 25 baris. Ekspor CSV mengambil seluruh hasil filter dalam batch 1.000 baris, dengan cutoff waktu saat ekspor dimulai agar pembacaan baru tidak menggeser halaman.
-- Sesi observasi menggunakan rentang `[start_time, end_time)`. Label bertentangan dalam kategori yang sama tidak dapat disimpan. CSV berlabel memiliki kolom ventilasi, lampu, dan lainnya; baris tanpa pengamatan valid tetap kosong.
-- CSV diawali BOM UTF-8 agar Excel lebih mudah membuka teks Indonesia. Timestamp CSV adalah UTC dan nama file memakai tanggal Asia/Jakarta.
-- Untuk dataset sangat besar, ekspor di browser memerlukan memori sebanding dengan ukuran CSV. Ekspor server-side atau paged archive dapat ditambahkan bila volume melampaui kapasitas browser.
-
-## Pemeriksaan
-
-```powershell
+```sh
 npm run typecheck
 npm test
 npm run build
-npm audit
+npm run preview
 ```
 
-Pengujian RLS dan ingestion end-to-end memerlukan Supabase lokal/remote. Jalankan tes manual sebagai `anon`, user Auth bukan admin, dan admin: `anon`/non-admin tidak boleh membaca data atau menulis observasi; admin boleh membaca dan mengelola observasi; tidak ada INSERT langsung ke `room_readings` dari browser. Uji token valid/salah, nilai di luar rentang, retry, konflik, dan ekspor lebih dari 1.000 baris sebelum digunakan untuk penelitian.
+CI runs the first three checks on pushes and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and database checks.
 
-`supabase/tests/smoke.sql` berisi pemeriksaan RLS, konflik label, dan idempotensi RPC untuk database Supabase lokal yang dapat dibuang. Jalankan dengan `psql -v ON_ERROR_STOP=1 -f supabase/tests/smoke.sql` terhadap database lokal setelah migrasi. Skrip memakai transaksi dan melakukan `ROLLBACK`.
+## Repository map
 
-## Pengembangan berikutnya
+| Path | Purpose |
+| --- | --- |
+| `src/App.tsx` | Authentication and navigation |
+| `src/pages.tsx` | Dashboard pages and observation forms |
+| `src/components/` | Shared UI components |
+| `src/lib/` | Supabase queries, formatting, CSV export, and tests |
+| `supabase/migrations/` | Database schema, policies, and RPCs |
+| `supabase/functions/ingest-reading/` | Device authentication and payload validation |
+| `supabase/tests/` | Transactional SQL smoke checks |
+| `examples/` | Sensor payload and ESP32-S3 firmware |
 
-CSV dapat dipakai untuk pelatihan Random Forest, evaluasi train/validation/test, lalu ekspor model dengan `micromlgen`. Prediksi TinyML dan Node-RED belum diimplementasikan dan tidak ditampilkan sebagai hasil palsu.
+## Data behavior and limitations
+
+Display dates and filters use Asia/Jakarta; CSV timestamps use UTC. Device status uses server `last_seen_at`: online for 150 seconds after contact, offline after that, unknown before first contact. The dashboard polls rather than using a realtime subscription.
+
+Charts show bucket averages. Dataset pages contain 25 rows; CSV exports fetch batches of 1,000 rows and hold the output in browser memory. Large exports may need a server-side implementation. Observations use half-open `[start_time, end_time)` intervals; conflicting labels in the same category are rejected.
+
+MQ-135 and LDR values are 12-bit ADC readings, not calibrated ppm or lux. The firmware holds one pending reading in RAM, so outages and power loss can lose samples. TinyML predictions and Node-RED integration are not implemented. Device configuration is managed through SQL; the device page displays status rather than editing devices.
+
+Read the [audit notes](docs/AUDIT.md) for review scope and remaining verification. Report sensitive findings as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE).
