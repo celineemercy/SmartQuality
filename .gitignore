@@ -1,20 +1,24 @@
-node_modules
-dist
-*.tsbuildinfo
-.env
-.env.local
-supabase/functions/.env
-.DS_Store
-.env.*
-!.env.example
+# Dependencies and generated output
 node_modules/
-.venv/
-venv/
-__pycache__/
-*.pyc
 dist/
 build/
+*.tsbuildinfo
+coverage/
 .pio/
 supabase/.temp/
+supabase/.branches/
+
+# Local credentials (commit examples only)
+.env
+.env.*
+!.env.example
+secrets.h
+*.pem
+*.key
+
+# Local tools and temporary files
+.DS_Store
+Thumbs.db
+*.log
 tmp/
 output/
